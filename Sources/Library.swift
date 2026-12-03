@@ -393,7 +393,7 @@ struct LibraryView: View {
             Group {
                 switch m.libraryTab {
                 case .clipboard: clipGrid
-                case .shelf: shelfGrid
+                case .shelf: shelfGrid.onAppear { ShelfWatcher.shared.prune() }
                 case .notes: BigNotesView(m: m)
                 case .translate: TranslateView(m: m).padding(.top, 4)
                 }

@@ -232,7 +232,30 @@ enum WindowSnap {
     }
 
     static func restore(model m: NotchModel) {
-        guard ensureTrusted(m) else { return }
+        guard ensureTrusted(m), !busy else { return }
+        // Vừa Thu nhỏ hết thì Trả lại hiện lại đúng các cửa sổ đó trước; bấm Trả lại lần nữa mới trả khung cũ.
+        if !minimizedAll.isEmpty {
+            let list = minimizedAll
+            minimizedAll = []
+            busy = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                var n = 0
+                // Danh sách xếp từ dưới lên: cửa sổ trên cùng hiện ra sau cùng nên vẫn nằm trên cùng.
+                for w in list where bool(w, kAXMinimizedAttribute as String) {
+                    if AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success { n += 1 }
+                }
+                Task { @MainActor in
+                    busy = false
+                    if n > 0 {
+                        m.flashToolStatus(L("Đã hiện lại \(n) cửa sổ", "Brought back \(n) windows"))
+                        Diag.log("Cửa sổ: hiện lại \(n) cửa sổ đã thu nhỏ")
+                    } else {
+                        restore(model: m)
+                    }
+                }
+            }
+            return
+        }
         guard !undo.isEmpty else {
             m.flashToolStatus(L("Chưa chỉnh cửa sổ nào nên không có chỗ cũ để trả", "No window has been moved yet, nothing to restore"))
             return
@@ -245,6 +268,41 @@ enum WindowSnap {
     static func minimize(model m: NotchModel) {
         guard ensureTrusted(m), let win = frontWindow(m) else { return }
         AXUIElementSetAttributeValue(win, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+    }
+
+    /// Cửa sổ vừa bị Thu nhỏ hết, xếp từ dưới lên (nút Trả lại hiện lại đúng các cửa sổ này).
+    private static var minimizedAll: [AXUIElement] = []
+    /// Đang thu nhỏ / hiện lại hàng loạt (chạy ở luồng phụ): bấm thêm thì bỏ qua.
+    private static var busy = false
+
+    /// Thu nhỏ mọi cửa sổ đang mở của mọi app, trên mọi màn hình, xuống Dock.
+    static func minimizeAll(model m: NotchModel) {
+        guard ensureTrusted(m), !busy else { return }
+        busy = true
+        // Hỏi Trợ năng từng cửa sổ ở luồng phụ: app nào đang treo cũng không làm khựng tai thỏ.
+        DispatchQueue.global(qos: .userInitiated).async {
+            var picked: [AXUIElement] = []
+            for c in visibleWindows() {
+                guard let ax = axWindow(pid: c.pid, bounds: c.bounds), isStandard(ax), !bool(ax, "AXFullScreen") else { continue }
+                if picked.contains(where: { CFEqual($0, ax) }) { continue }
+                picked.append(ax)
+            }
+            // Thu từ dưới lên, cửa sổ đang dùng thu sau cùng.
+            var done: [AXUIElement] = []
+            for w in picked.reversed() where AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success {
+                done.append(w)
+            }
+            Task { @MainActor in
+                busy = false
+                guard !done.isEmpty else {
+                    m.flashToolStatus(L("Không thấy cửa sổ nào đang mở", "No open windows found"))
+                    return
+                }
+                minimizedAll = done
+                m.flashToolStatus(L("Đã thu nhỏ \(done.count) cửa sổ · bấm Trả lại để hiện lại", "Minimized \(done.count) windows · Restore brings them back"))
+                Diag.log("Cửa sổ: thu nhỏ hết \(done.count) cửa sổ")
+            }
+        }
     }
 
     private static func commit(_ moves: [Move]) {
@@ -284,13 +342,13 @@ enum WindowSnap {
 
     // MARK: Danh sách cửa sổ
 
-    private struct OnScreen {
+    private struct OnScreen: Sendable {
         let pid: pid_t
         let bounds: CGRect
     }
 
     /// Cửa sổ thường đang hiện, từ trên xuống dưới (cửa sổ đang dùng đứng đầu).
-    private static func visibleWindows() -> [OnScreen] {
+    nonisolated private static func visibleWindows() -> [OnScreen] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [] }
         let me = getpid()
@@ -308,7 +366,7 @@ enum WindowSnap {
     }
 
     /// Tìm cửa sổ Trợ năng khớp khung với cửa sổ trong danh sách.
-    private static func axWindow(pid: pid_t, bounds: CGRect) -> AXUIElement? {
+    nonisolated private static func axWindow(pid: pid_t, bounds: CGRect) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
         // App đang treo thì đừng để RinNotch chờ theo (mặc định chờ tới 6 giây).
         AXUIElementSetMessagingTimeout(app, 0.5)
@@ -325,7 +383,7 @@ enum WindowSnap {
         return bestD < 10 ? best : nil
     }
 
-    private static func isStandard(_ w: AXUIElement) -> Bool {
+    nonisolated private static func isStandard(_ w: AXUIElement) -> Bool {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(w, kAXSubroleAttribute as CFString, &v) == .success, let s = v as? String else { return true }
         return s == (kAXStandardWindowSubrole as String)
@@ -347,14 +405,14 @@ enum WindowSnap {
         return nil
     }
 
-    private static func bool(_ el: AXUIElement, _ attr: String) -> Bool {
+    nonisolated private static func bool(_ el: AXUIElement, _ attr: String) -> Bool {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success else { return false }
         return (v as? Bool) ?? false
     }
 
     /// Khung cửa sổ theo toạ độ Trợ năng (gốc góc trên trái màn hình chính, y đi xuống).
-    private static func frame(of el: AXUIElement) -> CGRect? {
+    nonisolated private static func frame(of el: AXUIElement) -> CGRect? {
         var p: CFTypeRef?, s: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &p) == .success,
               AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &s) == .success,
@@ -482,11 +540,16 @@ struct WindowsView: View {
                 }
                 .buttonStyle(PillButton())
                 .help(L("Cất cửa sổ đang dùng xuống Dock", "Minimize the current window to the Dock"))
+                Button { WindowSnap.minimizeAll(model: m) } label: {
+                    HStack(spacing: 4) { Image(systemName: "rectangle.stack.badge.minus"); Text(L("Thu nhỏ hết", "Minimize All")) }
+                }
+                .buttonStyle(PillButton())
+                .help(L("Cất mọi cửa sổ đang mở (mọi app, mọi màn hình) xuống Dock. Trả lại để hiện lại.", "Minimize every open window (all apps, all displays). Restore brings them back."))
                 Button { WindowSnap.restore(model: m) } label: {
                     HStack(spacing: 4) { Image(systemName: "arrow.uturn.backward"); Text(L("Trả lại", "Restore")) }
                 }
                 .buttonStyle(PillButton())
-                .help(L("Đưa các cửa sổ vừa chỉnh về chỗ cũ", "Put the windows you just moved back"))
+                .help(L("Đưa các cửa sổ vừa chỉnh về chỗ cũ, hoặc hiện lại các cửa sổ vừa Thu nhỏ hết", "Put the windows you just moved back, or bring back the windows you just minimized"))
             }
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
