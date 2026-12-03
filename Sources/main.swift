@@ -4823,7 +4823,7 @@ struct AboutView: View {
             }
             .padding(16).frame(maxWidth: .infinity).softCard().padding(.top, 6)
 
-            Text(L("Miễn phí · Mã nguồn mở (MIT)", "Free · Open source (MIT)")).noteText().padding(.top, 2)
+            Text(L("Miễn phí · Công khai mã nguồn (PolyForm Shield)", "Free · Source-available (PolyForm Shield)")).noteText().padding(.top, 2)
         }
         .panelStyle()
     }
