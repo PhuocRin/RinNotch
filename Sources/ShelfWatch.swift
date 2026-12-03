@@ -15,7 +15,7 @@ final class ShelfWatcher {
     private weak var model: NotchModel?
     private var stream: FSEventStreamRef?
     /// Thư mục đang theo dõi (đường dẫn thật, đã bỏ symlink), so với đường dẫn FSEvents báo về.
-    private var watched: Set<String> = []
+    fileprivate var watched: Set<String> = []
     private var sub: AnyCancellable?
     private var pending: DispatchWorkItem?
 
@@ -51,28 +51,8 @@ final class ShelfWatcher {
 
         var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                        retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
-            guard let info else { return }
-            let me = Unmanaged<ShelfWatcher>.fromOpaque(info).takeUnretainedValue()
-            let list = (unsafeBitCast(paths, to: NSArray.self) as? [String]) ?? []
-            var hit = false
-            for i in 0..<count {
-                let f = Int(flags[i])
-                // Thư mục bị chuyển / xoá, hoặc macOS báo phải quét lại: kiểm luôn.
-                if f & (kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagMustScanSubDirs
-                        | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagUserDropped) != 0 {
-                    hit = true
-                    break
-                }
-            }
-            MainActor.assumeIsolated {
-                // FSEvents theo dõi cả thư mục con: chỉ kiểm khi chính thư mục chứa file của kệ đổi,
-                // để thư mục lớn (thư mục nhà, Tải về) bận rộn bên trong không làm kiểm liên tục.
-                if hit || list.contains(where: { me.watched.contains(ShelfWatcher.trim($0)) }) { me.pruneSoon() }
-            }
-        }
         let flags = UInt32(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagNoDefer)
-        guard let s = FSEventStreamCreate(kCFAllocatorDefault, callback, &ctx, Array(dirs) as CFArray,
+        guard let s = FSEventStreamCreate(kCFAllocatorDefault, shelfEventsCallback, &ctx, Array(dirs) as CFArray,
                                           FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5, FSEventStreamCreateFlags(flags)) else {
             Diag.log("Kệ file: không theo dõi được thư mục")
             return
@@ -92,7 +72,7 @@ final class ShelfWatcher {
         watched = []
     }
 
-    private static func trim(_ p: String) -> String {
+    fileprivate static func trim(_ p: String) -> String {
         p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p
     }
 
@@ -125,5 +105,29 @@ final class ShelfWatcher {
             return !fm.fileExists(atPath: "/Volumes/" + parts[2])
         }
         return false
+    }
+}
+
+/// Hàm C nhận báo của FSEvents (chạy trên luồng chính vì stream gắn DispatchQueue.main).
+private func shelfEventsCallback(_ stream: ConstFSEventStreamRef, _ info: UnsafeMutableRawPointer?, _ count: Int,
+                                 _ paths: UnsafeMutableRawPointer, _ flags: UnsafePointer<FSEventStreamEventFlags>,
+                                 _ ids: UnsafePointer<FSEventStreamEventId>) {
+    guard let info else { return }
+    let list = (unsafeBitCast(paths, to: NSArray.self) as? [String]) ?? []
+    var hit = false
+    for i in 0..<count {
+        let f = Int(flags[i])
+        // Thư mục bị chuyển / xoá, hoặc macOS báo phải quét lại: kiểm luôn.
+        if f & (kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagMustScanSubDirs
+                | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagUserDropped) != 0 {
+            hit = true
+            break
+        }
+    }
+    MainActor.assumeIsolated {
+        let me = Unmanaged<ShelfWatcher>.fromOpaque(info).takeUnretainedValue()
+        // FSEvents theo dõi cả thư mục con: chỉ kiểm khi chính thư mục chứa file của kệ đổi,
+        // để thư mục lớn (thư mục nhà, Tải về) bận rộn bên trong không làm kiểm liên tục.
+        if hit || list.contains(where: { me.watched.contains(ShelfWatcher.trim($0)) }) { me.pruneSoon() }
     }
 }

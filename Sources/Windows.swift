@@ -298,7 +298,8 @@ enum WindowSnap {
                     m.flashToolStatus(L("Không thấy cửa sổ nào đang mở", "No open windows found"))
                     return
                 }
-                minimizedAll = done
+                // Thu nhỏ hết nhiều lần liên tiếp thì Trả lại hiện lại tất cả (cửa sổ đã tự mở lại thì bỏ qua).
+                minimizedAll.append(contentsOf: done)
                 m.flashToolStatus(L("Đã thu nhỏ \(done.count) cửa sổ · bấm Trả lại để hiện lại", "Minimized \(done.count) windows · Restore brings them back"))
                 Diag.log("Cửa sổ: thu nhỏ hết \(done.count) cửa sổ")
             }
