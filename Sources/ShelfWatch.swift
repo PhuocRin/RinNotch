@@ -1,6 +1,6 @@
 // RinNotch · Kệ file tự bỏ file không còn trên máy.
-// File trên kệ bị chuyển sang thư mục khác (kể cả giữ ⌘ kéo ra), đổi tên trong Finder, bỏ vào Thùng rác
-// hay bị xoá thì tự rời kệ. Theo dõi bằng FSEvents trên các thư mục đang chứa file của kệ:
+// File trên kệ bị chuyển sang thư mục khác (kể cả giữ ⌘ kéo ra), bỏ vào Thùng rác hay bị xoá thì tự rời kệ.
+// Đổi tên (trên kệ hay trong Finder) mà file vẫn ở thư mục cũ thì kệ đi theo tên mới. Theo dõi bằng FSEvents trên các thư mục đang chứa file của kệ:
 // macOS báo khi thư mục đổi, không có timer chạy ngầm.
 // File nằm trên ổ ngoài đang rút ra thì giữ lại (cắm lại là dùng tiếp).
 
@@ -18,6 +18,19 @@ final class ShelfWatcher {
     fileprivate var watched: Set<String> = []
     private var sub: AnyCancellable?
     private var pending: DispatchWorkItem?
+    /// Mã nhận dạng file (ổ + inode) để nhận ra file vừa đổi tên trong cùng thư mục.
+    private var ids: [URL: FileID] = [:]
+
+    fileprivate struct FileID: Equatable {
+        let dev: UInt64
+        let ino: UInt64
+        init?(_ path: String) {
+            var st = stat()
+            guard lstat(path, &st) == 0 else { return nil }
+            dev = UInt64(bitPattern: Int64(st.st_dev))
+            ino = UInt64(st.st_ino)
+        }
+    }
 
     func setup(model m: NotchModel) {
         model = m
@@ -42,6 +55,7 @@ final class ShelfWatcher {
             stop()
             return
         }
+        rememberIDs()
         let dirs = Set(m.shelf.map { $0.deletingLastPathComponent().resolvingSymlinksInPath().path })
             .filter { FileManager.default.fileExists(atPath: $0) }
         guard force || dirs != watched || (stream == nil && !dirs.isEmpty) else { return }
@@ -89,11 +103,55 @@ final class ShelfWatcher {
         guard Prefs.shelfDropMissing, let m = model, !m.shelf.isEmpty else { return }
         // Đang kéo file ra: để kéo xong mới kiểm (bỏ file giữa chừng làm mất nguồn kéo).
         if m.draggingOut { pruneSoon(after: 1); return }
-        let gone = m.shelf.filter { !Self.stillThere($0) }
-        guard !gone.isEmpty else { return }
-        m.removeFromShelf(gone)
-        if let a = m.shelfAnchor, gone.contains(a) { m.shelfAnchor = nil }
-        Diag.log("Kệ file: tự bỏ \(gone.count) file không còn ở chỗ cũ")
+        let missing = m.shelf.filter { !Self.stillThere($0) }
+        guard !missing.isEmpty else {
+            rememberIDs()
+            return
+        }
+        // File đổi tên mà vẫn nằm trong thư mục cũ: tìm theo inode, thay bằng tên mới (giữ vị trí, vùng chọn).
+        var renamed = 0
+        var gone: [URL] = []
+        for u in missing {
+            if let id = ids[u], let n = Self.find(id, in: u.deletingLastPathComponent()), !m.shelf.contains(n),
+               let i = m.shelf.firstIndex(of: u) {
+                m.shelf[i] = n
+                if m.shelfSelection.remove(u) != nil { m.shelfSelection.insert(n) }
+                if m.shelfAnchor == u { m.shelfAnchor = n }
+                renamed += 1
+            } else {
+                gone.append(u)
+            }
+        }
+        if renamed > 0 {
+            m.saveShelfNow()
+            Diag.log("Kệ file: theo tên mới \(renamed) file")
+        }
+        if !gone.isEmpty {
+            m.removeFromShelf(gone)
+            if let a = m.shelfAnchor, gone.contains(a) { m.shelfAnchor = nil }
+            Diag.log("Kệ file: tự bỏ \(gone.count) file không còn ở chỗ cũ")
+        }
+        rememberIDs()
+    }
+
+    /// Ghi lại inode của file đang có trên kệ (vài chục lệnh stat, rất nhẹ).
+    private func rememberIDs() {
+        guard let m = model else { return }
+        var next: [URL: FileID] = [:]
+        for u in m.shelf {
+            if let id = FileID(u.path) { next[u] = id } else if let old = ids[u] { next[u] = old }
+        }
+        ids = next
+    }
+
+    /// Tìm file có cùng inode trong thư mục (chỉ chạy khi có file trên kệ vừa mất tên cũ).
+    private static func find(_ id: FileID, in dir: URL) -> URL? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return nil }
+        for name in names {
+            let u = dir.appendingPathComponent(name)
+            if FileID(u.path) == id { return u }
+        }
+        return nil
     }
 
     /// File còn ở chỗ cũ. File trên ổ ngoài / ổ mạng đang rút ra thì coi như vẫn còn.

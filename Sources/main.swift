@@ -4312,8 +4312,8 @@ struct SettingsView: View {
                             ShelfWatcher.shared.refresh()
                             ShelfWatcher.shared.prune()
                         }
-                    Text(L("File trên kệ bị chuyển sang thư mục khác (kể cả giữ ⌘ kéo ra), đổi tên trong Finder, bỏ vào Thùng rác hay bị xoá thì tự rời kệ. File trên ổ ngoài đang rút ra thì vẫn giữ.",
-                           "Files that get moved to another folder (including ⌘-dragging them out), renamed in Finder, trashed or deleted leave the shelf on their own. Files on an ejected external drive stay."))
+                    Text(L("File trên kệ bị chuyển sang thư mục khác (kể cả giữ ⌘ kéo ra), bỏ vào Thùng rác hay bị xoá thì tự rời kệ. Đổi tên (trên kệ hay trong Finder) mà file vẫn ở thư mục cũ thì kệ đổi theo tên mới. File trên ổ ngoài đang rút ra thì vẫn giữ.",
+                           "Files that get moved to another folder (including ⌘-dragging them out), trashed or deleted leave the shelf on their own. Renaming a file (on the shelf or in Finder) keeps it on the shelf under its new name. Files on an ejected external drive stay."))
                         .noteText()
                 }
 
@@ -4614,8 +4614,8 @@ enum TipTopic: String, CaseIterable, Identifiable {
                                      "Drop files on the notch to keep them handy. Only the location is saved, no extra copy is made.")),
             ("doc.on.doc", L("Kéo file ra = sao chép. Giữ ⌘ rồi mới kéo = chuyển file, chuyển xong file tự rời kệ.",
                             "Drag a file out to copy it. Hold ⌘ before dragging to move it; moved files leave the shelf.")),
-            ("sparkles", L("File bị chuyển chỗ, đổi tên trong Finder, bỏ vào Thùng rác hay bị xoá thì tự rời kệ, khỏi phải bấm Xoá kệ. Tắt trong Cài đặt → Kệ file.",
-                          "Files that get moved, renamed in Finder, trashed or deleted leave the shelf on their own. Turn it off in Settings → Shelf.")),
+            ("sparkles", L("File bị chuyển sang thư mục khác, bỏ vào Thùng rác hay bị xoá thì tự rời kệ, khỏi phải bấm Xoá kệ. Chỉ đổi tên thì vẫn ở trên kệ với tên mới. Tắt trong Cài đặt → Kệ file.",
+                          "Files that get moved to another folder, trashed or deleted leave the shelf on their own. A renamed file stays, under its new name. Turn it off in Settings → Shelf.")),
             ("rectangle.dashed", L("Kéo chuột trên chỗ trống để chọn nhiều file, rồi kéo cả nhóm ra cùng lúc.",
                                   "Drag a box over empty space to select several files, then drag them out together.")),
             ("command", L("⌘ + bấm để chọn thêm hoặc bỏ một file, ⇧ + bấm để chọn liền một dãy. Bấm chỗ trống để bỏ chọn.",
@@ -4705,8 +4705,8 @@ enum TipTopic: String, CaseIterable, Identifiable {
                                  "The right grid arranges several windows at once (counted per window, so 2 Finder windows count as 2): 2 side by side or stacked, 1 big + 2 small, 3 columns, 3 rows, 4 corners, or tile every open window. The most recent window goes left / top.")),
             ("arrow.uturn.backward", L("Trả lại: đưa các cửa sổ vừa chỉnh về đúng chỗ cũ. Thu nhỏ: cất cửa sổ đang dùng xuống Dock.",
                                       "Restore puts the windows you just moved back. Minimize sends the current window to the Dock.")),
-            ("rectangle.stack.badge.minus", L("Thu nhỏ hết: cất mọi cửa sổ đang mở (mọi app, mọi màn hình) xuống Dock. Bấm Trả lại là hiện lại đúng các cửa sổ đó.",
-                                             "Minimize All sends every open window (all apps, all displays) to the Dock. Restore brings exactly those windows back.")),
+            ("rectangle.stack.badge.minus", L("Thu nhỏ hết: cất mọi cửa sổ trên màn hình đang mở tai thỏ xuống Dock, màn hình kia giữ nguyên. Chuột phải nút này để thu nhỏ trên mọi màn hình. Bấm Trả lại là hiện lại đúng các cửa sổ đó.",
+                                             "Minimize All sends every window on the display where the notch is open to the Dock; other displays stay as they are. Right-click it to minimize on every display. Restore brings exactly those windows back.")),
             ("hand.raised", L("Cần quyền Trợ năng. macOS 15 trở lên cũng có phím Fn + ⌃ + mũi tên để xếp cửa sổ, nên RinNotch không gán thêm phím riêng cho từng kiểu.",
                              "Needs Accessibility. macOS 15+ also has Fn + ⌃ + arrow keys for tiling, so RinNotch doesn't add its own shortcut per layout.")),
         ]

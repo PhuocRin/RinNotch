@@ -275,14 +275,30 @@ enum WindowSnap {
     /// Đang thu nhỏ / hiện lại hàng loạt (chạy ở luồng phụ): bấm thêm thì bỏ qua.
     private static var busy = false
 
-    /// Thu nhỏ mọi cửa sổ đang mở của mọi app, trên mọi màn hình, xuống Dock.
-    static func minimizeAll(model m: NotchModel) {
+    /// Thu nhỏ mọi cửa sổ đang mở xuống Dock: mặc định chỉ trên màn hình đang mở tai thỏ
+    /// (chuột đang ở đó), `everywhere` thì mọi màn hình.
+    static func minimizeAll(model m: NotchModel, everywhere: Bool = false) {
         guard ensureTrusted(m), !busy else { return }
+        // Màn hình theo toạ độ Trợ năng, tính ở luồng chính (NSScreen chỉ đọc ở đây).
+        let screens = NSScreen.screens.map { s in
+            CGRect(x: s.frame.minX, y: primaryHeight - s.frame.maxY, width: s.frame.width, height: s.frame.height)
+        }
+        let notchFrame = AppDelegate.shared?.controller.geometry.screenFrame
+        let here = NSScreen.screens.firstIndex { $0.frame == notchFrame }
+            ?? NSScreen.screens.firstIndex { $0.frame.contains(NSEvent.mouseLocation) } ?? 0
+        let onlyHere = !everywhere && screens.count > 1
         busy = true
         // Hỏi Trợ năng từng cửa sổ ở luồng phụ: app nào đang treo cũng không làm khựng tai thỏ.
         DispatchQueue.global(qos: .userInitiated).async {
             var picked: [AXUIElement] = []
             for c in visibleWindows() {
+                if onlyHere {
+                    // Cửa sổ thuộc màn hình chứa phần lớn nó.
+                    let best = screens.indices.max { a, b in
+                        screens[a].intersection(c.bounds).area < screens[b].intersection(c.bounds).area
+                    }
+                    if best != here { continue }
+                }
                 guard let ax = axWindow(pid: c.pid, bounds: c.bounds), isStandard(ax), !bool(ax, "AXFullScreen") else { continue }
                 if picked.contains(where: { CFEqual($0, ax) }) { continue }
                 picked.append(ax)
@@ -295,13 +311,16 @@ enum WindowSnap {
             Task { @MainActor in
                 busy = false
                 guard !done.isEmpty else {
-                    m.flashToolStatus(L("Không thấy cửa sổ nào đang mở", "No open windows found"))
+                    m.flashToolStatus(onlyHere ? L("Màn hình này không có cửa sổ nào đang mở", "No open windows on this display")
+                                               : L("Không thấy cửa sổ nào đang mở", "No open windows found"))
                     return
                 }
                 // Thu nhỏ hết nhiều lần liên tiếp thì Trả lại hiện lại tất cả (cửa sổ đã tự mở lại thì bỏ qua).
                 minimizedAll.append(contentsOf: done)
-                m.flashToolStatus(L("Đã thu nhỏ \(done.count) cửa sổ · bấm Trả lại để hiện lại", "Minimized \(done.count) windows · Restore brings them back"))
-                Diag.log("Cửa sổ: thu nhỏ hết \(done.count) cửa sổ")
+                m.flashToolStatus(onlyHere
+                    ? L("Đã thu nhỏ \(done.count) cửa sổ trên màn hình này · Trả lại để hiện lại", "Minimized \(done.count) windows on this display · Restore brings them back")
+                    : L("Đã thu nhỏ \(done.count) cửa sổ · bấm Trả lại để hiện lại", "Minimized \(done.count) windows · Restore brings them back"))
+                Diag.log("Cửa sổ: thu nhỏ hết \(done.count) cửa sổ (\(onlyHere ? "màn hình đang dùng" : "mọi màn hình"))")
             }
         }
     }
@@ -545,7 +564,12 @@ struct WindowsView: View {
                     HStack(spacing: 4) { Image(systemName: "rectangle.stack.badge.minus"); Text(L("Thu nhỏ hết", "Minimize All")) }
                 }
                 .buttonStyle(PillButton())
-                .help(L("Cất mọi cửa sổ đang mở (mọi app, mọi màn hình) xuống Dock. Trả lại để hiện lại.", "Minimize every open window (all apps, all displays). Restore brings them back."))
+                .help(L("Cất mọi cửa sổ trên màn hình này xuống Dock. Chuột phải để thu nhỏ trên mọi màn hình. Trả lại để hiện lại.",
+                        "Minimize every window on this display. Right-click for all displays. Restore brings them back."))
+                .contextMenu {
+                    Button(L("Thu nhỏ hết trên màn hình này", "Minimize all on this display")) { WindowSnap.minimizeAll(model: m) }
+                    Button(L("Thu nhỏ hết trên mọi màn hình", "Minimize all on every display")) { WindowSnap.minimizeAll(model: m, everywhere: true) }
+                }
                 Button { WindowSnap.restore(model: m) } label: {
                     HStack(spacing: 4) { Image(systemName: "arrow.uturn.backward"); Text(L("Trả lại", "Restore")) }
                 }
