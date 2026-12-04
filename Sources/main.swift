@@ -5687,10 +5687,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             MainActor.assumeIsolated { self?.updater.checkIfDue() }
         }
-        updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+        // Mỗi tiếng chỉ so giờ với lần kiểm trước (không hỏi GitHub nếu chưa tới hạn), gần như không tốn pin.
+        // Đồng hồ của Timer đứng yên lúc máy ngủ, nên kiểm thêm khi máy vừa thức (chờ 30 giây cho có mạng).
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.updater.checkIfDue() }
         }
-        updateTimer?.tolerance = 600
+        updateTimer?.tolerance = 300
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                MainActor.assumeIsolated { self?.updater.checkIfDue() }
+            }
+        }
     }
 
     // MARK: Thanh menu
